@@ -1,14 +1,5 @@
-const readJSON = require('../server').readJSON || function(filePath) {
-  const fs = require('fs');
-  try {
-    if (!fs.existsSync(filePath)) return null;
-    const content = fs.readFileSync(filePath, 'utf8');
-    return JSON.parse(content);
-  } catch (error) {
-    console.error(`读取文件失败: ${filePath}`, error);
-    return null;
-  }
-};
+const path = require('path');
+const { readJSON } = require('./utils');
 
 class TaskMonitorService {
   constructor() {

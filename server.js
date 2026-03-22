@@ -4,8 +4,8 @@ const WebSocket = require('ws');
 const cors = require('cors');
 const cron = require('node-cron');
 const axios = require('axios');
-const fs = require('fs');
 const path = require('path');
+const { readJSON, writeJSON } = require('./services/utils');
 const GitHubBackupService = require('./services/github-backup');
 const TaskMonitorService = require('./services/task-monitor');
 const FeishuNotifier = require('./services/feishu-notifier');
@@ -19,7 +19,7 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, '../public')));
 
 // 数据文件路径
-const DATA_DIR = path.join(__dirname, '../data');
+const DATA_DIR = path.join(__dirname, 'data');
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
 const AGENTS_FILE = path.join(DATA_DIR, 'agents-state.json');
 const CONVERSATIONS_FILE = path.join(DATA_DIR, 'conversations.json');
@@ -27,29 +27,6 @@ const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 
 // WebSocket 客户端列表
 const wsClients = new Set();
-
-// 辅助函数：读取 JSON 文件
-function readJSON(filePath) {
-  try {
-    if (!fs.existsSync(filePath)) return null;
-    const content = fs.readFileSync(filePath, 'utf8');
-    return JSON.parse(content);
-  } catch (error) {
-    console.error(`读取文件失败: ${filePath}`, error);
-    return null;
-  }
-}
-
-// 辅助函数：写入 JSON 文件
-function writeJSON(filePath, data) {
-  try {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
-    return true;
-  } catch (error) {
-    console.error(`写入文件失败: ${filePath}`, error);
-    return false;
-  }
-}
 
 // 辅助函数：广播消息到所有 WebSocket 客户端
 function broadcast(message) {
@@ -261,6 +238,11 @@ app.post('/api/chat', async (req, res) => {
 
 // 调用 Agent 的逻辑
 async function callAgent(agent, message, history) {
+  // Shell 模式直接执行
+  if (agent === 'shell') {
+    return await executeShellCommand(message);
+  }
+
   const config = readJSON(CONFIG_FILE);
   const agentConfig = config?.agents?.[agent];
 
@@ -268,27 +250,50 @@ async function callAgent(agent, message, history) {
     return `未知的 Agent: ${agent}`;
   }
 
-  if (agent === 'shell') {
-    // 命令行模式直接执行
-    return executeShellCommand(message);
-  }
-
   // 调用 CLI 工具
   const { cli } = agentConfig;
   return await executeCLI(cli, message);
 }
 
-// 执行 shell 命令
+// 执行 shell 命令（使用 spawn 替代 exec 以避免 proot 兼容问题）
 function executeShellCommand(command) {
-  const { exec } = require('child_process');
-  return new Promise((resolve, reject) => {
-    exec(command, { timeout: 30000 }, (error, stdout, stderr) => {
-      if (error) {
-        resolve(`命令执行失败: ${error.message}\n${stderr || ''}`);
-      } else {
+  const { spawn } = require('child_process');
+  return new Promise((resolve) => {
+    const shell = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh';
+    const args = process.platform === 'win32' ? ['/c', command] : ['-c', command];
+
+    const proc = spawn(shell, args, {
+      stdio: ['pipe', 'pipe', 'pipe']
+    });
+
+    let stdout = '';
+    let stderr = '';
+
+    proc.stdout.on('data', (data) => {
+      stdout += data.toString();
+    });
+
+    proc.stderr.on('data', (data) => {
+      stderr += data.toString();
+    });
+
+    proc.on('close', (code) => {
+      if (code === 0) {
         resolve(stdout || stderr || '命令执行成功（无输出）');
+      } else {
+        resolve(`命令执行失败 (退出码 ${code}): ${stderr || stdout}`);
       }
     });
+
+    proc.on('error', (err) => {
+      resolve(`启动命令失败: ${err.message}`);
+    });
+
+    // 超时处理
+    setTimeout(() => {
+      proc.kill('SIGTERM');
+      resolve('命令执行超时（30秒）');
+    }, 30000);
   });
 }
 

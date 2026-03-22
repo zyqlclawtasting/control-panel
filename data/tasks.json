@@ -1,5 +1,50 @@
 {
   "version": "1.0",
-  "tasks": [],
-  "lastUpdated": "2026-03-22T19:06:00+08:00"
+  "tasks": [
+    {
+      "id": "task_1774177846078_nyapwwom8",
+      "title": "API 测试任务",
+      "description": "测试 API 是否正常",
+      "status": "in-progress",
+      "assignee": "xiao",
+      "subtasks": [
+        {
+          "id": "sub_1",
+          "title": "子任务1",
+          "completed": true
+        },
+        {
+          "id": "sub_2",
+          "title": "子任务2",
+          "completed": true
+        }
+      ],
+      "progress": 100,
+      "createdAt": "2026-03-22T11:10:46.078Z",
+      "updatedAt": "2026-03-22T11:10:51.887Z"
+    },
+    {
+      "id": "task_1774177899154_j6mmbxn2f",
+      "title": "最终测试任务",
+      "description": "完成所有功能测试",
+      "status": "pending",
+      "assignee": "agentc",
+      "subtasks": [
+        {
+          "id": "sub_a",
+          "title": "子任务A",
+          "completed": false
+        },
+        {
+          "id": "sub_b",
+          "title": "子任务B",
+          "completed": false
+        }
+      ],
+      "progress": 0,
+      "createdAt": "2026-03-22T11:11:39.154Z",
+      "updatedAt": "2026-03-22T11:11:39.154Z"
+    }
+  ],
+  "lastUpdated": "2026-03-22T11:11:39.154Z"
 }

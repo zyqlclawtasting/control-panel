@@ -1,5 +1,48 @@
 {
   "version": "1.0",
-  "conversations": [],
-  "lastUpdated": "2026-03-22T19:06:00+08:00"
+  "conversations": [
+    {
+      "id": "conv_1774177855869",
+      "agent": "shell",
+      "message": "date && whoami",
+      "history": [],
+      "timestamp": "2026-03-22T11:10:55.869Z"
+    },
+    {
+      "id": "conv_1774177864619",
+      "agent": "shell",
+      "message": "date && whoami",
+      "history": [],
+      "timestamp": "2026-03-22T11:11:04.619Z"
+    },
+    {
+      "id": "conv_1774177870751",
+      "agent": "shell",
+      "message": "echo Hello World && date",
+      "history": [],
+      "timestamp": "2026-03-22T11:11:10.751Z"
+    },
+    {
+      "id": "conv_1774177894311",
+      "agent": "shell",
+      "message": "date && whoami",
+      "history": [],
+      "timestamp": "2026-03-22T11:11:34.311Z"
+    },
+    {
+      "id": "conv_1774177899181",
+      "agent": "shell",
+      "message": "echo \"Hello from control-panel-v2\" && uptime",
+      "history": [],
+      "timestamp": "2026-03-22T11:11:39.181Z"
+    },
+    {
+      "id": "conv_1774177899234",
+      "agent": "unknown",
+      "message": "test",
+      "history": [],
+      "timestamp": "2026-03-22T11:11:39.234Z"
+    }
+  ],
+  "lastUpdated": "2026-03-22T11:11:39.234Z"
 }
