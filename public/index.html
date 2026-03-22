@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>统一对话控制面板 v2</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.6/dist/htmx.min.js"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.6/dist/ext/ws.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    .task-card { @apply bg-white rounded-lg shadow p-4 mb-4 border-l-4; }
+    .status-pending { border-l-color: #f59e0b; }
+    .status-in-progress { border-color: #3b82f6; }
+    .status-completed { border-color: #10b981; }
+    .status-cancelled { border-color: #ef4444; }
+    .terminal { @apply bg-gray-900 text-green-400 font-mono p-4 rounded-lg; }
+    .progress-bar { @apply bg-gray-200 rounded-full h-2; }
+    .progress-fill { @apply bg-blue-600 h-2 rounded-full transition-all; }
+  </style>
+</head>
+<body x-data="app()" x-init="init()" class="bg-gray-100 min-h-screen">
+  <div class="container mx-auto px-4 py-8">
+    <!-- 头部 -->
+    <header class="mb-8">
+      <h1 class="text-3xl font-bold text-gray-800">🦐 统一对话控制面板 v2</h1>
+      <p class="text-gray-600 mt-2">实时任务管理与 Agent 对话控制台</p>
+    </header>
+
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <!-- 左侧：任务管理 -->
+      <div class="lg:col-span-2">
+        <div class="bg-white rounded-lg shadow p-6 mb-6">
+          <div class="flex justify-between items-center mb-4">
+            <h2 class="text-xl font-semibold">📋 任务列表</h2>
+            <div class="flex gap-2">
+              <select x-model="filterStatus" @change="filterTasks()" class="border rounded px-3 py-1 text-sm">
+                <option value="all">全部</option>
+                <option value="pending">待处理</option>
+                <option value="in-progress">进行中</option>
+                <option value="completed">已完成</option>
+                <option value="cancelled">已取消</option>
+              </select>
+              <button @click="showCreateTask = true" class="bg-blue-600 text-white px-4 py-1 rounded text-sm hover:bg-blue-700">
+                + 新建任务
+              </button>
+            </div>
+          </div>
+
+          <!-- 任务统计 -->
+          <div class="grid grid-cols-4 gap-4 mb-6">
+            <div class="bg-yellow-50 p-3 rounded text-center">
+              <div class="text-2xl font-bold text-yellow-600" x-text="stats.pending"></div>
+              <div class="text-xs text-gray-600">待处理</div>
+            </div>
+            <div class="bg-blue-50 p-3 rounded text-center">
+              <div class="text-2xl font-bold text-blue-600" x-text="stats.inProgress"></div>
+              <div class="text-xs text-gray-600">进行中</div>
+            </div>
+            <div class="bg-green-50 p-3 rounded text-center">
+              <div class="text-2xl font-bold text-green-600" x-text="stats.completed"></div>
+              <div class="text-xs text-gray-600">已完成</div>
+            </div>
+            <div class="bg-gray-50 p-3 rounded text-center">
+              <div class="text-2xl font-bold text-gray-600" x-text="stats.total"></div>
+              <div class="text-xs text-gray-600">总计</div>
+            </div>
+          </div>
+
+          <!-- 任务列表 -->
+          <div id="task-list" class="space-y-4">
+            <template x-for="task in filteredTasks" :key="task.id">
+              <div class="task-card" :class="'status-' + task.status">
+                <div class="flex justify-between items-start mb-2">
+                  <h3 class="font-semibold text-lg" x-text="task.title"></h3>
+                  <span class="text-xs px-2 py-1 rounded-full" :class="{
+                    'bg-yellow-100 text-yellow-800': task.status === 'pending',
+                    'bg-blue-100 text-blue-800': task.status === 'in-progress',
+                    'bg-green-100 text-green-800': task.status === 'completed',
+                    'bg-red-100 text-red-800': task.status === 'cancelled'
+                  }" x-text="statusText(task.status)"></span>
+                </div>
+                <p class="text-gray-600 text-sm mb-3" x-text="task.description || '无描述'"></p>
+
+                <!-- 子任务 -->
+                <div class="mb-3" x-show="task.subtasks && task.subtasks.length > 0">
+                  <div class="text-sm font-medium mb-1">子任务 ({{task.progress}}%)</div>
+                  <div class="progress-bar mb-2">
+                    <div class="progress-fill" :style="'width: ' + task.progress + '%'"></div>
+                  </div>
+                  <ul class="space-y-1">
+                    <template x-for="sub in task.subtasks" :key="sub.id">
+                      <li class="text-sm flex items-center">
+                        <input type="checkbox" :checked="sub.completed" @change="toggleSubtask(task.id, sub.id)"
+                          class="mr-2 rounded text-blue-600">
+                        <span :class="{ 'line-through text-gray-400': sub.completed }" x-text="sub.title"></span>
+                      </li>
+                    </template>
+                  </ul>
+                </div>
+
+                <div class="flex justify-between items-center text-xs text-gray-500">
+                  <span>负责人: <strong x-text="task.assignee"></strong></span>
+                  <span>创建: <span x-text="new Date(task.createdAt).toLocaleString()"></span></span>
+                </div>
+
+                <div class="mt-2 flex gap-2">
+                  <button @click="updateTaskStatus(task.id, 'pending')" class="text-xs bg-yellow-100 text-yellow-700 px-2 py-1 rounded hover:bg-yellow-200">待处理</button>
+                  <button @click="updateTaskStatus(task.id, 'in-progress')" class="text-xs bg-blue-100 text-blue-700 px-2 py-1 rounded hover:bg-blue-200">进行中</button>
+                  <button @click="updateTaskStatus(task.id, 'completed')" class="text-xs bg-green-100 text-green-700 px-2 py-1 rounded hover:bg-green-200">完成</button>
+                  <button @click="deleteTask(task.id)" class="text-xs bg-red-100 text-red-700 px-2 py-1 rounded hover:bg-red-200">删除</button>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右侧：对话面板 -->
+      <div class="lg:col-span-1">
+        <div class="bg-white rounded-lg shadow p-6 mb-6">
+          <h2 class="text-xl font-semibold mb-4">💬 对话控制</h2>
+
+          <!-- Agent 选择 -->
+          <div class="mb-4">
+            <label class="block text-sm font-medium text-gray-700 mb-2">选择 Agent</label>
+            <select x-model="selectedAgent" class="w-full border rounded px-3 py-2">
+              <option value="xiao">小跃 (Host Agent)</option>
+              <option value="agentk">AgentK (kimi)</option>
+              <option value="agentc">AgentC (cursor)</option>
+              <option value="shell">Shell (命令行)</option>
+            </select>
+          </div>
+
+          <!-- 对话历史 -->
+          <div class="terminal h-64 overflow-y-auto mb-4" id="chat-history">
+            <template x-for="msg in chatHistory" :key="msg.id">
+              <div class="mb-2">
+                <span class="text-blue-400" x-text="'[' + (msg.agent === 'xiao' ? '小跃' : msg.agent === 'agentk' ? 'Kimi' : msg.agent === 'agentc' ? 'Cursor' : 'Shell') + ']'"></span>
+                <span class="text-gray-400" x-text="' ' + formatTime(msg.timestamp)"></span>
+                <div class="text-gray-300 mt-1" x-text="msg.role === 'user' ? '👤 ' + msg.content : '🤖 ' + msg.content"></div>
+              </div>
+            </template>
+          </div>
+
+          <!-- 输入框 -->
+          <form @submit.prevent="sendMessage()">
+            <div class="flex gap-2">
+              <input x-model="messageInput" type="text" placeholder="输入消息或命令..."
+                class="flex-1 border rounded px-3 py-2 text-sm" autocomplete="off">
+              <button type="submit" class="bg-blue-600 text-white px-4 py-2 rounded text-sm hover:bg-blue-700">发送</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- 系统状态 -->
+        <div class="bg-white rounded-lg shadow p-6">
+          <h2 class="text-xl font-semibold mb-4">📊 系统状态</h2>
+          <div class="space-y-3">
+            <template x-for="(agent, key) in agentsStatus" :key="key">
+              <div class="flex justify-between items-center">
+                <span class="text-sm" x-text="agent.name"></span>
+                <span class="text-xs px-2 py-1 rounded-full" :class="{
+                  'bg-green-100 text-green-800': agent.status === 'idle',
+                  'bg-yellow-100 text-yellow-800': agent.status === 'busy'
+                }" x-text="agent.status === 'idle' ? '空闲' : '忙碌'"></span>
+              </div>
+            </template>
+          </div>
+          <div class="mt-4 pt-4 border-t">
+            <div class="text-xs text-gray-500 mb-1">WebSocket: <span :class="wsConnected ? 'text-green-600' : 'text-red-600'" x-text="wsConnected ? '已连接' : '断开'"></span></div>
+            <div class="text-xs text-gray-500" x-text="'最后更新: ' + formatTime(lastUpdate)"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 创建任务弹窗 -->
+  <div x-show="showCreateTask" x-cloak class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+    <div class="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+      <h3 class="text-lg font-semibold mb-4">创建新任务</h3>
+      <form @submit.prevent="createTask()">
+        <div class="mb-4">
+          <label class="block text-sm font-medium mb-1">任务标题</label>
+          <input x-model="newTask.title" type="text" class="w-full border rounded px-3 py-2" required>
+        </div>
+        <div class="mb-4">
+          <label class="block text-sm font-medium mb-1">任务描述</label>
+          <textarea x-model="newTask.description" class="w-full border rounded px-3 py-2 h-24"></textarea>
+        </div>
+        <div class="mb-4">
+          <label class="block text-sm font-medium mb-1">负责人</label>
+          <input x-model="newTask.assignee" type="text" class="w-full border rounded px-3 py-2" placeholder="例如: 小跃">
+        </div>
+        <div class="mb-4">
+          <label class="block text-sm font-medium mb-1">子任务（每行一个）</label>
+          <textarea x-model="newTask.subtasksInput" class="w-full border rounded px-3 py-2 h-24" placeholder="每行输入一个子任务"></textarea>
+        </div>
+        <div class="flex justify-end gap-2">
+          <button type="button" @click="showCreateTask = false" class="px-4 py-2 border rounded text-sm">取消</button>
+          <button type="submit" class="bg-blue-600 text-white px-4 py-2 rounded text-sm">创建</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    function app() {
+      return {
+        tasks: [],
+        filteredTasks: [],
+        agentsStatus: {},
+        stats: { total: 0, pending: 0, inProgress: 0, completed: 0 },
+        filterStatus: 'all',
+        selectedAgent: 'xiao',
+        messageInput: '',
+        chatHistory: [],
+        wsConnected: false,
+        lastUpdate: new Date(),
+        showCreateTask: false,
+        newTask: {
+          title: '',
+          description: '',
+          assignee: '',
+          subtasksInput: ''
+        },
+
+        init() {
+          this.loadInitialData();
+          this.initWebSocket();
+          this.updateClock();
+        },
+
+        loadInitialData() {
+          // 从 API 加载初始数据
+          fetch('/api/tasks')
+            .then(r => r.json())
+            .then(res => {
+              if (res.success) {
+                this.tasks = res.data;
+                this.filterTasks();
+                this.updateStats();
+              }
+            });
+
+          fetch('/api/status')
+            .then(r => r.json())
+            .then(res => {
+              if (res.success) {
+                this.agentsStatus = res.data.agents;
+                this.stats = {
+                  total: res.data.totalTasks,
+                  pending: res.data.pendingTasks,
+                  inProgress: res.data.inProgressTasks,
+                  completed: res.data.completedTasks
+                };
+              }
+            });
+
+          // 加载对话历史
+          fetch('/data/conversations.json')
+            .then(r => r.json())
+            .then(res => {
+              this.chatHistory = res.conversations || [];
+            });
+        },
+
+        initWebSocket() {
+          const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+          const wsUrl = `${protocol}//${window.location.host}`;
+
+          const ws = new WebSocket(wsUrl);
+
+          ws.onopen = () => {
+            console.log('WebSocket 已连接');
+            this.wsConnected = true;
+          };
+
+          ws.onclose = () => {
+            console.log('WebSocket 已断开');
+            this.wsConnected = false;
+            // 3秒后重连
+            setTimeout(() => this.initWebSocket(), 3000);
+          };
+
+          ws.onerror = (error) => {
+            console.error('WebSocket 错误:', error);
+          };
+
+          ws.onmessage = (event) => {
+            try {
+              const msg = JSON.parse(event.data);
+              this.handleWsMessage(msg);
+            } catch (e) {
+              console.error('解析 WebSocket 消息失败:', e);
+            }
+          };
+        },
+
+        handleWsMessage(msg) {
+          this.lastUpdate = new Date();
+
+          switch (msg.type) {
+            case 'initial':
+              this.tasks = msg.data.tasks || [];
+              this.agentsStatus = msg.data.agents || {};
+              this.filterTasks();
+              this.updateStats();
+              break;
+            case 'task_created':
+              this.tasks.unshift(msg.data);
+              this.filterTasks();
+              this.updateStats();
+              break;
+            case 'task_updated':
+              const idx = this.tasks.findIndex(t => t.id === msg.data.id);
+              if (idx !== -1) this.tasks[idx] = msg.data;
+              this.filterTasks();
+              this.updateStats();
+              break;
+            case 'agent_status_changed':
+              if (this.agentsStatus[msg.data.name || Object.keys(this.agentsStatus).find(k => this.agentsStatus[k].name === msg.data.name)]) {
+                this.agentsStatus = { ...this.agentsStatus, [Object.keys(this.agentsStatus).find(k => this.agentsStatus[k].name === msg.data.name)]: msg.data };
+              }
+              break;
+          }
+        },
+
+        filterTasks() {
+          if (this.filterStatus === 'all') {
+            this.filteredTasks = this.tasks;
+          } else {
+            this.filteredTasks = this.tasks.filter(t => t.status === this.filterStatus);
+          }
+        },
+
+        updateStats() {
+          this.stats = {
+            total: this.tasks.length,
+            pending: this.tasks.filter(t => t.status === 'pending').length,
+            inProgress: this.tasks.filter(t => t.status === 'in-progress').length,
+            completed: this.tasks.filter(t => t.status === 'completed').length
+          };
+        },
+
+        statusText(status) {
+          const map = {
+            'pending': '待处理',
+            'in-progress': '进行中',
+            'completed': '已完成',
+            'cancelled': '已取消'
+          };
+          return map[status] || status;
+        },
+
+        async createTask() {
+          const subtasks = this.newTask.subtasksInput
+            .split('\n')
+            .filter(s => s.trim())
+            .map((title, idx) => ({
+              id: `sub_${idx}_${Date.now()}`,
+              title: title.trim(),
+              completed: false
+            }));
+
+          const response = await fetch('/api/tasks', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: this.newTask.title,
+              description: this.newTask.description,
+              assignee: this.newTask.assignee || 'unassigned',
+              subtasks
+            })
+          });
+
+          if (response.ok) {
+            this.showCreateTask = false;
+            this.newTask = { title: '', description: '', assignee: '', subtasksInput: '' };
+          } else {
+            alert('创建任务失败');
+          }
+        },
+
+        async updateTaskStatus(taskId, status) {
+          const response = await fetch(`/api/tasks/${taskId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status })
+          });
+
+          if (!response.ok) {
+            alert('更新状态失败');
+          }
+        },
+
+        async toggleSubtask(taskId, subId) {
+          const task = this.tasks.find(t => t.id === taskId);
+          if (!task) return;
+
+          const sub = task.subtasks.find(s => s.id === subId);
+          if (!sub) return;
+
+          sub.completed = !sub.completed;
+
+          const response = await fetch(`/api/tasks/${taskId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ subtasks: task.subtasks })
+          });
+
+          if (!response.ok) {
+            sub.completed = !sub.completed;
+            alert('更新子任务失败');
+          }
+        },
+
+        async deleteTask(taskId) {
+          if (!confirm('确定删除此任务？')) return;
+
+          const response = await fetch(`/api/tasks/${taskId}`, {
+            method: 'DELETE'
+            // 注意：后端当前没有 DELETE 接口，需要添加
+          });
+
+          // 临时方案：直接从本地移除
+          this.tasks = this.tasks.filter(t => t.id !== taskId);
+          this.filterTasks();
+          this.updateStats();
+        },
+
+        async sendMessage() {
+          if (!this.messageInput.trim()) return;
+
+          const userMsg = {
+            id: `msg_${Date.now()}`,
+            role: 'user',
+            agent: this.selectedAgent,
+            content: this.messageInput,
+            timestamp: new Date().toISOString()
+          };
+
+          this.chatHistory.push(userMsg);
+          const message = this.messageInput;
+          this.messageInput = '';
+
+          try {
+            const response = await fetch('/api/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                agent: this.selectedAgent,
+                message: message,
+                history: this.chatHistory.slice(-10)
+              })
+            });
+
+            const result = await response.json();
+            if (result.success) {
+              this.chatHistory.push({
+                id: `msg_${Date.now()}`,
+                role: 'assistant',
+                agent: this.selectedAgent,
+                content: result.data.response,
+                timestamp: result.data.timestamp
+              });
+            } else {
+              this.chatHistory.push({
+                id: `msg_${Date.now()}`,
+                role: 'assistant',
+                agent: this.selectedAgent,
+                content: '错误: ' + result.error,
+                timestamp: new Date().toISOString()
+              });
+            }
+          } catch (error) {
+            this.chatHistory.push({
+              id: `msg_${Date.now()}`,
+              role: 'assistant',
+              agent: this.selectedAgent,
+              content: '网络错误: ' + error.message,
+              timestamp: new Date().toISOString()
+            });
+          }
+        },
+
+        updateClock() {
+          setInterval(() => {
+            this.lastUpdate = new Date();
+          }, 60000);
+        },
+
+        formatTime(timestamp) {
+          if (!timestamp) return '';
+          const date = new Date(timestamp);
+          return date.toLocaleTimeString();
+        }
+      };
+    }
+  </script>
+</body>
+</html>

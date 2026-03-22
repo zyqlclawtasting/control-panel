@@ -1,0 +1,31 @@
+{
+  "version": "1.0",
+  "github": {
+    "repo": "zyqlclawtasting/control-panel",
+    "token": "YOUR_GITHUB_TOKEN_HERE",
+    "email": "luellesummerson19@gmail.com",
+    "backup": {
+      "schedule": "0 2 * * *",
+      "branch": "main"
+    }
+  },
+  "feishu": {
+    "webhookUrl": "",
+    "enabled": false
+  },
+  "server": {
+    "port": 3000,
+    "host": "0.0.0.0"
+  },
+  "agents": {
+    "agentk": {
+      "type": "kimi",
+      "cli": "kimi"
+    },
+    "agentc": {
+      "type": "cursor",
+      "cli": "cursor"
+    }
+  },
+  "lastUpdated": "2026-03-22T19:06:00+08:00"
+}
